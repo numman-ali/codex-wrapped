@@ -79,11 +79,16 @@ export function getIntensityLevel(count: number, maxCount: number): 0 | 1 | 2 | 
   return 6;
 }
 
-export function isWrappedAvailable(year: number): { available: boolean; message?: string | string[] } {
+export function isWrappedAvailable(
+  year: number,
+  options: { allowYTD?: boolean } = {}
+): { available: boolean; message?: string | string[] } {
   const now = new Date();
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth() + 1; // 1-12
   const currentDay = now.getDate();
+  const { allowYTD = false } = options;
+  const decemberLaunchDay = 20;
 
   if (year < currentYear) {
     return { available: true };
@@ -96,7 +101,13 @@ export function isWrappedAvailable(year: number): { available: boolean; message?
     };
   }
 
-  const decemberLaunchDay = 20;
+  if (allowYTD) {
+    return {
+      available: true,
+      message: `Generating ${year} year-to-date preview. Full wrap unlocks December ${decemberLaunchDay}th.`,
+    };
+  }
+
   if (currentMonth < 12 || (currentMonth === 12 && currentDay < decemberLaunchDay)) {
     const daysUntil = calculateDaysUntilLaunch(now, decemberLaunchDay);
     return {
