@@ -26,12 +26,14 @@ USAGE:
 
 OPTIONS:
   --year <YYYY>    Generate wrapped for a specific year (default: current year)
+  --ytd, -t        Allow current-year year-to-date preview before launch
   --help, -h       Show this help message
   --version, -v    Show version number
 
 EXAMPLES:
-  codex-wrapped              # Generate current year wrapped
-  codex-wrapped --year 2025  # Generate 2025 wrapped
+  codex-wrapped                # Generate current year wrapped
+  codex-wrapped --year 2025    # Generate 2025 wrapped
+  codex-wrapped --year 2026 --ytd  # Year-to-date preview for 2026
 `);
 }
 
@@ -41,6 +43,7 @@ async function main() {
     args: process.argv.slice(2),
     options: {
       year: { type: "string", short: "y" },
+      ytd: { type: "boolean", short: "t" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
     },
@@ -62,7 +65,7 @@ async function main() {
 
   const requestedYear = values.year ? parseInt(values.year, 10) : new Date().getFullYear();
 
-  const availability = isWrappedAvailable(requestedYear);
+  const availability = isWrappedAvailable(requestedYear, { allowYTD: Boolean(values.ytd) });
   if (!availability.available) {
     if (Array.isArray(availability.message)) {
       availability.message.forEach((line) => p.log.warn(line));
@@ -71,6 +74,11 @@ async function main() {
     }
     p.cancel();
     process.exit(0);
+  }
+  if (availability.message && Array.isArray(availability.message)) {
+    availability.message.forEach((line) => p.log.info(line));
+  } else if (availability.message) {
+    p.log.info(availability.message);
   }
 
   const dataExists = await checkCodexDataExists();
