@@ -2,6 +2,7 @@
 
 import * as p from "@clack/prompts";
 import { writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -224,34 +225,32 @@ async function saveAndShare(stats: CodexStats | Comparison, png: Buffer) {
     p.log.info("You can save the image to disk instead.");
   }
 
-  const defaultPath = join(process.env.HOME || "~", filename);
+  const defaultPath = join(homedir(), filename);
+  // Read a single line. Some Bun terminals close stdin after the first raw key.
+  p.note([
+    `S  Save PNG to ~/${filename}`,
+    "B  Save PNG and open an X draft",
+    "X  Open an X draft",
+    "Q  Finish",
+  ].join("\n"), "Your card");
+  let action: string | null;
+  do {
+    action = prompt("Choose S, B, X or Q", "S")?.trim().toLowerCase() ?? null;
+  } while (action !== null && !["", "s", "b", "x", "q"].includes(action));
 
-  const shouldSave = await p.confirm({
-    message: `Save image to ~/${filename}?`,
-    initialValue: true,
-  });
-
-  if (p.isCancel(shouldSave)) {
-    p.outro("Cancelled");
-    process.exit(0);
-  }
-
-  if (shouldSave) {
+  let saved = false;
+  if (action === "" || action === "s" || action === "b") {
     try {
-      if ("baseline" in stats) await writeFile(defaultPath, png, { flag: "wx", mode: 0o600 });
-      else await Bun.write(defaultPath, png);
+      await writeFile(defaultPath, png, { flag: "wx", mode: 0o600 });
+      saved = true;
       p.log.success(`Saved to ${defaultPath}`);
     } catch (error) {
       p.log.error(`Failed to save: ${error}`);
+      p.log.info("Use --output with a new filename to save another copy.");
     }
   }
 
-  const shouldShare = await p.confirm({
-    message: "Open an X draft with your stats?",
-    initialValue: true,
-  });
-
-  if (!p.isCancel(shouldShare) && shouldShare) {
+  if (action === "x" || action === "b") {
     const tweetUrl = generateTweetUrl(stats);
     const opened = await openUrl(tweetUrl);
     if (opened) {
@@ -260,12 +259,11 @@ async function saveAndShare(stats: CodexStats | Comparison, png: Buffer) {
       p.log.warn("Couldn't open browser. Copy this URL:");
       p.log.info(tweetUrl);
     }
-    p.log.info(success
-      ? "Paste the card with Cmd+V or Ctrl+V, then review the post."
-      : "Attach the saved PNG, then review the post.");
+    if (success) p.log.info("Paste the card with Cmd+V or Ctrl+V, then review the post.");
+    else if (saved) p.log.info("Attach the saved PNG, then review the post.");
   }
 
-  p.outro("Share your wrapped!");
+  p.outro("Done");
   process.exit(0);
 }
 

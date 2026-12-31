@@ -110,7 +110,7 @@ The wrapped image displays natively in terminals that support inline images:
 
 ## Output
 
-Run `bun start --compare` to see the summary in your terminal. Wrapped copies the PNG to the clipboard when supported and asks whether to save it to your home directory. If you choose to open an X draft, Wrapped fills in the text. Paste the card or attach the saved PNG, then review the post in X.
+Run `bun start --compare` to see the summary in your terminal. Wrapped copies the PNG to the clipboard when supported. Choose **Save PNG**, **Open an X draft**, or both. Wrapped fills in the draft text. Paste the card or attach the saved PNG, then review the post in X.
 
 To save a PNG without touching the clipboard or opening X, pass `--output` with a new filename.
 
