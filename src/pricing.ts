@@ -31,15 +31,7 @@ export async function getModelPricing(model: string): Promise<ModelPricing | nul
     }
   }
 
-  // Fallback: try substring match (best-effort)
-  const lower = model.toLowerCase();
-  for (const [key, value] of pricing.entries()) {
-    const cmp = key.toLowerCase();
-    if (cmp.includes(lower) || lower.includes(cmp)) {
-      return normalizePricing(value);
-    }
-  }
-
+  // A similar model name does not guarantee the same rate.
   return null;
 }
 

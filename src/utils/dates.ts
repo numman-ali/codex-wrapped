@@ -1,57 +1,14 @@
 // Date utilities for heatmap generation
 
-export function generateWeeksForYear(year: number): string[][] {
+export function generateWeeksForYear(year: number, asOf = new Date()): string[][] {
   const weeks: string[][] = [];
 
-  // Start from Jan 1st of the year
-  const startDate = new Date(year, 0, 1);
-
-  // Adjust to start from the first Sunday (or the day itself if it's Sunday)
-  const startDay = startDate.getDay();
-  const adjustedStart = new Date(startDate);
-  if (startDay !== 0) {
-    adjustedStart.setDate(startDate.getDate() - startDay);
-  }
-
-  // End date is Dec 31st or today if it's the current year
-  const now = new Date();
-  const isCurrentYear = year === now.getFullYear();
-  const endDate = isCurrentYear ? now : new Date(year, 11, 31);
-
-  let currentDate = new Date(adjustedStart);
-  let currentWeek: string[] = [];
-
-  while (currentDate <= endDate || currentWeek.length > 0) {
-    const dayOfWeek = currentDate.getDay();
-
-    // Format date as YYYY-MM-DD
-    const dateStr = formatDateKey(currentDate);
-
-    // Only include dates within the year
-    if (currentDate.getFullYear() === year && currentDate <= endDate) {
-      currentWeek.push(dateStr);
-    } else if (currentDate.getFullYear() === year) {
-      // Pad with empty strings for dates outside range but in the week
-      currentWeek.push("");
-    }
-
-    // If it's Saturday (end of week) or we've passed the end date
-    if (dayOfWeek === 6) {
-      if (currentWeek.length > 0 && currentWeek.some((d) => d !== "")) {
-        weeks.push(currentWeek);
-      }
-      currentWeek = [];
-    }
-
-    currentDate.setDate(currentDate.getDate() + 1);
-
-    // Safety: stop if we've gone too far past the year
-    if (currentDate.getFullYear() > year + 1) break;
-  }
-
-  // Add any remaining days
-  if (currentWeek.length > 0 && currentWeek.some((d) => d !== "")) {
-    weeks.push(currentWeek);
+  const end = year === asOf.getFullYear() ? asOf : new Date(year, 11, 31);
+  const day = new Date(year, 0, 1);
+  while (day <= end) {
+    if (!weeks.length || day.getDay() === 0) weeks.push(Array(7).fill(""));
+    weeks[weeks.length - 1][day.getDay()] = formatDateKey(day);
+    day.setDate(day.getDate() + 1);
   }
 
   return weeks;

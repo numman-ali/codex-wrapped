@@ -176,7 +176,7 @@ export const layout = {
 
   // Content area (canvas minus padding)
   content: {
-    width: 1322, // 1450 - (64 * 2)
+    width: 1372, // 1500 - (64 * 2)
   },
 
   // Border radius scale
@@ -237,7 +237,7 @@ export const components = {
 
   // Heatmap cell
   heatmapCell: {
-    size: 23.4,
+    size: 22.4, // Fit up to 54 weeks, including leap years starting on Saturday.
     gap: 3,
     borderRadius: layout.radius.sm,
   },

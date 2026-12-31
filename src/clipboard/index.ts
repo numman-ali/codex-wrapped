@@ -1,6 +1,6 @@
 import { tmpdir } from "os";
 import { join } from "path";
-import { unlink } from "fs/promises";
+import { mkdtemp, rm, writeFile } from "fs/promises";
 import type { ClipboardResult, ClipboardProvider } from "./types";
 import { macOSProvider } from "./macos";
 import { linuxProvider } from "./linux";
@@ -43,19 +43,16 @@ export async function copyImageToClipboard(pngBuffer: Buffer, filename: string):
     };
   }
 
-  // Write to temp file - most reliable for binary data across platforms
-  const tempPath = join(tmpdir(), filename);
-
+  let directory: string | undefined;
   try {
-    await Bun.write(tempPath, pngBuffer);
+    directory = await mkdtemp(join(tmpdir(), "codex-wrapped-"));
+    const tempPath = join(directory, filename);
+    await writeFile(tempPath, pngBuffer, { flag: "wx", mode: 0o600 });
     return await provider.copyImage(tempPath);
+  } catch (error) {
+    return { success: false, error: String(error) };
   } finally {
-    // Clean up temp file
-    try {
-      await unlink(tempPath);
-    } catch {
-      // Ignore cleanup errors
-    }
+    if (directory) await rm(directory, { recursive: true, force: true });
   }
 }
 
