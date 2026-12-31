@@ -85,7 +85,7 @@ class SeenEvents {
 // of objects and sorting the entire year's history.
 export async function scanCodexUsage(
   year: number,
-  onUsage: (event: CodexUsageEvent) => void,
+  onUsage: (event: CodexUsageEvent, timestampMs: number) => void,
   dataPath = CODEX_DATA_PATH,
   until = Date.now(),
 ): Promise<Omit<CodexUsageData, "events">> {
@@ -103,13 +103,16 @@ export async function scanCodexUsage(
     const usage = new SessionUsage(seen);
     const messages = new Map<string, number>();
     const legacyMessages = new Map<string, number>();
-    let inYear = file.year === year;
+    // A filename alone cannot place a session before a year-to-date cutoff.
+    let inYear = false;
     let sessionDate: Date | undefined;
     let cwd: string | undefined;
 
     for await (const entry of readSession(file.path)) {
       const { type, payload, timestamp } = entry;
-      if (type === "session_meta") {
+      // Older rollouts start with an untyped session header. These sessions
+      // still count even when the client did not record token usage.
+      if (type === "session_meta" || (!type && entry.id && timestamp)) {
         sessionDate = new Date(payload?.timestamp ?? timestamp);
         if (Number.isFinite(sessionDate.getTime())) {
           inYear = sessionDate.getTime() >= start && sessionDate.getTime() < end;
@@ -137,7 +140,7 @@ export async function scanCodexUsage(
       const time = Date.parse(timestamp);
       if (!(time >= start && time < end)) continue;
       inYear = true;
-      if (event) onUsage(event);
+      if (event) onUsage(event, time);
       if (message) {
         const day = formatDateKey(new Date(time));
         const counts = completed ? messages : legacyMessages;

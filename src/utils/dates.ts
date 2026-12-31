@@ -1,10 +1,9 @@
 // Date utilities for heatmap generation
 
-export function generateWeeksForYear(year: number): string[][] {
+export function generateWeeksForYear(year: number, asOf = new Date()): string[][] {
   const weeks: string[][] = [];
 
-  const now = new Date();
-  const end = year === now.getFullYear() ? now : new Date(year, 11, 31);
+  const end = year === asOf.getFullYear() ? asOf : new Date(year, 11, 31);
   const day = new Date(year, 0, 1);
   while (day <= end) {
     if (!weeks.length || day.getDay() === 0) weeks.push(Array(7).fill(""));

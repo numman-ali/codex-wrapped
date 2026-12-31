@@ -2,6 +2,9 @@ import satori from "satori";
 import { Resvg, initWasm } from "@resvg/resvg-wasm";
 import resvgWasm from "@resvg/resvg-wasm/index_bg.wasm";
 import { WrappedTemplate } from "./template";
+import { ComparisonTemplate, comparisonCanvas } from "./comparison";
+import type { Comparison } from "../comparison";
+import type { ReactElement } from "react";
 import type { CodexStats } from "../types";
 import { loadFonts } from "./fonts";
 import { layout } from "./design-tokens";
@@ -9,16 +12,25 @@ import { layout } from "./design-tokens";
 export interface GeneratedImage {
   /** Full resolution PNG buffer for saving/clipboard */
   fullSize: Buffer;
-  /** Scaled PNG buffer for terminal display (80% of full size) */
+  /** Scaled PNG buffer for terminal display (75% of full size) */
   displaySize: Buffer;
 }
 
-export async function generateImage(stats: CodexStats): Promise<GeneratedImage> {
-  await initWasm(Bun.file(resvgWasm).arrayBuffer());
+export function generateImage(stats: CodexStats): Promise<GeneratedImage> {
+  return render(<WrappedTemplate stats={stats} />, layout.canvas);
+}
 
-  const svg = await satori(<WrappedTemplate stats={stats} />, {
-    width: layout.canvas.width,
-    height: layout.canvas.height,
+export function generateComparisonImage(report: Comparison): Promise<GeneratedImage> {
+  return render(<ComparisonTemplate report={report} />, comparisonCanvas);
+}
+
+let wasmReady: Promise<void> | undefined;
+
+async function render(element: ReactElement, canvas: { width: number; height: number }) {
+  await (wasmReady ??= initWasm(Bun.file(resvgWasm).arrayBuffer()));
+  const svg = await satori(element, {
+    width: canvas.width,
+    height: canvas.height,
     fonts: await loadFonts(),
   });
 

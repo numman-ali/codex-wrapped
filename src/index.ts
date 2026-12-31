@@ -7,7 +7,8 @@ import { parseArgs } from "node:util";
 
 import { checkCodexDataExists } from "./collector";
 import { calculateStats } from "./stats";
-import { generateImage } from "./image/generator";
+import { calculateComparison, comparisonSummary, tokenDates, type Comparison } from "./comparison";
+import { generateComparisonImage, generateImage } from "./image/generator";
 import { displayInTerminal, getTerminalName } from "./terminal/display";
 import { copyImageToClipboard } from "./clipboard";
 import { isWrappedAvailable } from "./utils/dates";
@@ -27,6 +28,7 @@ USAGE:
 
 OPTIONS:
   --year <YYYY>    Generate wrapped for a specific year (default: latest available year)
+  --compare [YYYY] Compare with an earlier year (default: previous year)
   --preview        Generate current year wrapped before Dec 20 (year-to-date preview)
   --output <path>  Save a new PNG without prompts, clipboard access or sharing (-o)
   --help, -h       Show this help message
@@ -37,15 +39,20 @@ EXAMPLES:
   codex-wrapped --year 2025  # Generate 2025 wrapped
   codex-wrapped --preview    # Generate current year (so far)
   codex-wrapped --year 2026 --output ./wrapped-2026.png
+  codex-wrapped --year 2026 --compare 2025 -o ./comparison.png
+  codex-wrapped --preview --compare  # Compare both years through today
 `);
 }
 
 async function main() {
-  // Parse command line arguments
+  // parseArgs has no optional string value, so expand a bare --compare.
+  const args = process.argv.slice(2);
   const { values } = parseArgs({
-    args: process.argv.slice(2),
+    args: args.map((arg, i) => arg === "--compare" &&
+      (args[i + 1] === undefined || args[i + 1].startsWith("-")) ? "--compare=previous" : arg),
     options: {
       year: { type: "string", short: "y" },
+      compare: { type: "string" },
       preview: { type: "boolean" },
       output: { type: "string", short: "o" },
       help: { type: "boolean", short: "h" },
@@ -72,9 +79,9 @@ async function main() {
   const wantsPreview = Boolean(values.preview);
 
   let requestedYear: number;
-  if (values.year) {
-    requestedYear = parseInt(values.year, 10);
-    if (!Number.isFinite(requestedYear)) {
+  if (values.year !== undefined) {
+    requestedYear = Number(values.year);
+    if (!/^[1-9]\d{3}$/.test(values.year)) {
       p.cancel("Invalid --year. Use a 4-digit year like 2025.");
       process.exit(1);
     }
@@ -86,6 +93,16 @@ async function main() {
     if (!currentYearAvailability.available) {
       p.log.info(`Codex Wrapped ${currentYear} unlocks on Dec 20 — generating ${requestedYear} instead. Use --preview for YTD.`);
     }
+  }
+
+  let baselineYear: number | undefined;
+  if (values.compare !== undefined) {
+    const previous = values.compare === "previous" ? String(requestedYear - 1) : values.compare;
+    if (!/^[1-9]\d{3}$/.test(previous) || Number(previous) >= requestedYear) {
+      p.cancel(`Use --compare with a four-digit year earlier than ${requestedYear}.`);
+      process.exit(1);
+    }
+    baselineYear = Number(previous);
   }
 
   const availability = isWrappedAvailable(requestedYear);
@@ -108,53 +125,46 @@ async function main() {
   const dataExists = await checkCodexDataExists();
   if (!dataExists) {
     p.cancel("Codex data not found in ~/.codex\n\nMake sure you have used Codex at least once.");
-    process.exit(0);
+    process.exit(baselineYear === undefined ? 0 : 1);
   }
 
   const spinner = p.spinner();
   spinner.start("Scanning your Codex history...");
 
-  let stats;
+  let stats: CodexStats | Comparison;
   try {
-    stats = await calculateStats(requestedYear, now.getTime());
+    stats = baselineYear === undefined
+      ? await calculateStats(requestedYear, now.getTime())
+      : await calculateComparison(requestedYear, baselineYear, now, wantsPreview);
   } catch (error) {
     spinner.stop("Failed to collect stats");
     p.cancel(`Error: ${error}`);
     process.exit(1);
   }
 
-  if (stats.totalSessions === 0) {
+  const missing = ("baseline" in stats ? [stats.baseline, stats.current] : [stats])
+    .filter(s => !s.totalSessions);
+  if (missing.length) {
     spinner.stop("No data found");
-    p.cancel(`No Codex activity found for ${requestedYear}`);
-    process.exit(0);
+    p.cancel(`No Codex activity found for ${missing.map(s => s.year).join(" or ")}`);
+    process.exit("baseline" in stats ? 1 : 0);
   }
 
   spinner.stop("Found your stats!");
 
   // Display summary
-  const count = values.output !== undefined ? formatNumberFull : formatNumber;
-  const summaryLines = [
-    `Sessions:      ${count(stats.totalSessions)}`,
-    `Messages:      ${count(stats.totalMessages)}`,
-    `Total Tokens:  ${count(stats.totalTokens)}`,
-    values.output !== undefined && `Input:         ${count(stats.totalInputTokens)}`,
-    values.output !== undefined && `Output:        ${count(stats.totalOutputTokens)}`,
-    stats.totalCachedInputTokens > 0 && `Cache Read:   ${count(stats.totalCachedInputTokens)}`,
-    stats.totalReasoningTokens > 0 && `Reasoning:     ${count(stats.totalReasoningTokens)}`,
-    `Projects:      ${count(stats.totalProjects)}`,
-    `Streak:        ${stats.maxStreak} days`,
-    stats.hasUsageCost && `Est. Cost:     ${formatCostFull(stats.totalCost)}`,
-    stats.mostActiveDay && `Most Active:   ${stats.mostActiveDay.formattedDate}`,
-  ].filter(Boolean);
-
-  p.note(summaryLines.join("\n"), `Your ${requestedYear} in Codex`);
+  if ("baseline" in stats) {
+    p.note(comparisonSummary(stats), stats.yearToDate ? "Codex year to date" : "Codex comparison");
+  } else {
+    showAnnualStats(stats, values.output !== undefined);
+  }
 
   // Generate image
   spinner.start("Generating your wrapped image...");
 
   let image: { fullSize: Buffer; displaySize: Buffer };
   try {
-    image = await generateImage(stats);
+    image = "baseline" in stats ? await generateComparisonImage(stats) : await generateImage(stats);
   } catch (error) {
     spinner.stop("Failed to generate image");
     p.cancel(`Error generating image: ${error}`);
@@ -179,8 +189,33 @@ async function main() {
     p.log.info(`Terminal (${getTerminalName()}) doesn't support inline images`);
   }
 
-  const filename = `codex-wrapped-${requestedYear}.png`;
-  const { success, error } = await copyImageToClipboard(image.fullSize, filename);
+  await saveAndShare(stats, image.fullSize);
+}
+
+function showAnnualStats(stats: CodexStats, full: boolean) {
+  const count = full ? formatNumberFull : formatNumber;
+  const summaryLines = [
+    `Sessions:      ${count(stats.totalSessions)}`,
+    `Messages:      ${count(stats.totalMessages)}`,
+    `Total Tokens:  ${count(stats.totalTokens)}`,
+    full && `Input:         ${count(stats.totalInputTokens)}`,
+    full && `Output:        ${count(stats.totalOutputTokens)}`,
+    stats.totalCachedInputTokens > 0 && `Cache Read:   ${count(stats.totalCachedInputTokens)}`,
+    stats.totalReasoningTokens > 0 && `Reasoning:     ${count(stats.totalReasoningTokens)}`,
+    `Projects:      ${count(stats.totalProjects)}`,
+    `Streak:        ${stats.maxStreak} days`,
+    stats.hasUsageCost && `Est. Cost:     ${formatCostFull(stats.totalCost)}`,
+    stats.mostActiveDay && `Most Active:   ${stats.mostActiveDay.formattedDate}`,
+  ].filter(Boolean);
+
+  p.note(summaryLines.join("\n"), `Your ${stats.year} in Codex`);
+}
+
+async function saveAndShare(stats: CodexStats | Comparison, png: Buffer) {
+  const filename = "baseline" in stats
+    ? `codex-wrapped-${stats.baseline.year}-vs-${stats.current.year}${stats.yearToDate ? "-ytd" : ""}.png`
+    : `codex-wrapped-${stats.year}.png`;
+  const { success, error } = await copyImageToClipboard(png, filename);
 
   if (success) {
     p.log.success("Automatically copied image to clipboard!");
@@ -203,7 +238,8 @@ async function main() {
 
   if (shouldSave) {
     try {
-      await Bun.write(defaultPath, image.fullSize);
+      if ("baseline" in stats) await writeFile(defaultPath, png, { flag: "wx", mode: 0o600 });
+      else await Bun.write(defaultPath, png);
       p.log.success(`Saved to ${defaultPath}`);
     } catch (error) {
       p.log.error(`Failed to save: ${error}`);
@@ -211,7 +247,7 @@ async function main() {
   }
 
   const shouldShare = await p.confirm({
-    message: "Share on X (Twitter)? Don't forget to attach your image!",
+    message: "Open an X draft with your stats?",
     initialValue: true,
   });
 
@@ -224,14 +260,25 @@ async function main() {
       p.log.warn("Couldn't open browser. Copy this URL:");
       p.log.info(tweetUrl);
     }
-    p.log.info("Press CMD / CTRL + V to paste the image.");
+    p.log.info(success
+      ? "Paste the card with Cmd+V or Ctrl+V, then review the post."
+      : "Attach the saved PNG, then review the post.");
   }
 
   p.outro("Share your wrapped!");
   process.exit(0);
 }
 
-function generateTweetUrl(stats: CodexStats): string {
+function generateTweetUrl(stats: CodexStats | Comparison): string {
+  const url = new URL("https://x.com/intent/tweet");
+  if ("baseline" in stats) {
+    const lines = [stats.yearToDate ? "Codex Wrapped · Year to date" : "Codex Wrapped"];
+    for (const year of [stats.baseline, stats.current]) {
+      lines.push(`${year.year} (${tokenDates(year)}): ${formatNumberFull(year.totalTokens)} tokens, ${formatNumberFull(year.totalMessages)} messages`);
+    }
+    url.searchParams.set("text", lines.join("\n"));
+    return url.toString();
+  }
   const lines: string[] = [];
   lines.push(`Codex Wrapped ${stats.year}`);
   lines.push("");
@@ -248,12 +295,9 @@ function generateTweetUrl(stats: CodexStats): string {
   lines.push("Get yours: npx codex-wrapped");
   lines.push("");
   lines.push("Credit: @nummanali @moddi3io");
-  lines.push("");
-  lines.push("(Paste Image Stats with CMD / CTRL + V)");
 
   const text = lines.join("\n");
 
-  const url = new URL("https://x.com/intent/tweet");
   url.searchParams.set("text", text);
   return url.toString();
 }

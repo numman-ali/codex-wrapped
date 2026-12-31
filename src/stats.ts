@@ -2,6 +2,7 @@ import type { CodexStats, ModelStats, ProviderStats, WeekdayActivity } from "./t
 import { scanCodexUsage, getCodexFirstPromptTimestamp, type CodexUsageEvent } from "./collector";
 import { fetchModelsData, getModelDisplayName, getModelProvider, getProviderDisplayName } from "./models";
 import { calculateCostUSD, getModelPricing } from "./pricing";
+import { formatDateKey } from "./utils/dates";
 
 type ModelUsageTotals = {
   inputTokens: number;
@@ -11,19 +12,28 @@ type ModelUsageTotals = {
   totalTokens: number;
 };
 
-export async function calculateStats(year: number, until = Date.now()): Promise<CodexStats> {
-  await fetchModelsData();
-
-  const modelUsageTotals = new Map<string, ModelUsageTotals>();
-
+// Both cards use the same local counts. Only the single-year report needs
+// model metadata, pricing or the user's first-ever prompt.
+export async function scanYear(
+  year: number,
+  until: number,
+  dataPath?: string,
+  modelUsageTotals?: Map<string, ModelUsageTotals>,
+) {
+  let firstToken = Infinity;
+  let lastToken = -Infinity;
   let totalInputTokens = 0;
   let totalCachedInputTokens = 0;
   let totalOutputTokens = 0;
   let totalReasoningTokens = 0;
   let totalTokens = 0;
 
-  const usageData = await scanCodexUsage(year, (event) => {
+  const usageData = await scanCodexUsage(year, (event, time) => {
     const eventTotal = getEventTotal(event);
+    if (eventTotal > 0) {
+      firstToken = Math.min(firstToken, time);
+      lastToken = Math.max(lastToken, time);
+    }
 
     totalInputTokens += event.inputTokens;
     totalCachedInputTokens += event.cachedInputTokens;
@@ -31,15 +41,40 @@ export async function calculateStats(year: number, until = Date.now()): Promise<
     totalReasoningTokens += event.reasoningOutputTokens;
     totalTokens += eventTotal;
 
+    if (!modelUsageTotals) return;
     const usage = getOrCreateModelUsage(modelUsageTotals, event.model);
     usage.inputTokens += event.inputTokens;
     usage.cachedInputTokens += event.cachedInputTokens;
     usage.outputTokens += event.outputTokens;
     usage.reasoningTokens += event.reasoningOutputTokens;
     usage.totalTokens += eventTotal;
-  }, undefined, until);
+  }, dataPath, until);
 
-  const dailyActivity = usageData.dailyActivity;
+  return {
+    year,
+    firstTokenDate: Number.isFinite(firstToken) ? formatDateKey(new Date(firstToken)) : null,
+    lastTokenDate: Number.isFinite(lastToken) ? formatDateKey(new Date(lastToken)) : null,
+    earliestSessionDate: usageData.earliestSessionDate,
+    totalSessions: usageData.totalSessions,
+    totalMessages: usageData.totalMessages,
+    totalProjects: usageData.projects.size,
+    totalInputTokens,
+    totalCachedInputTokens,
+    totalOutputTokens,
+    totalReasoningTokens,
+    totalTokens,
+    dailyActivity: usageData.dailyActivity,
+    ...calculateStreaks(usageData.dailyActivity, year),
+  };
+}
+
+export async function calculateStats(year: number, until = Date.now()): Promise<CodexStats> {
+  await fetchModelsData();
+  const modelUsageTotals = new Map<string, ModelUsageTotals>();
+  const { earliestSessionDate, firstTokenDate, lastTokenDate, ...stats } =
+    await scanYear(year, until, undefined, modelUsageTotals);
+  const { dailyActivity, totalTokens } = stats;
+
   const weekdayCounts: [number, number, number, number, number, number, number] = [0, 0, 0, 0, 0, 0, 0];
 
   for (const [date, count] of dailyActivity.entries()) {
@@ -89,39 +124,26 @@ export async function calculateStats(year: number, until = Date.now()): Promise<
       percentage: percentageDenominator > 0 ? (count / percentageDenominator) * 100 : 0,
     }));
 
-  const { maxStreak, currentStreak, maxStreakDays } = calculateStreaks(dailyActivity, year);
   const mostActiveDay = findMostActiveDay(dailyActivity);
   const weekdayActivity = buildWeekdayActivity(weekdayCounts);
 
   const historyFirstTs = await getCodexFirstPromptTimestamp();
   const historyDate = historyFirstTs ? new Date(historyFirstTs * 1000) : null;
-  let firstSessionDate = usageData.earliestSessionDate ?? historyDate ?? new Date();
-  if (historyDate && usageData.earliestSessionDate && historyDate < usageData.earliestSessionDate) {
+  let firstSessionDate = earliestSessionDate ?? historyDate ?? new Date();
+  if (historyDate && earliestSessionDate && historyDate < earliestSessionDate) {
     firstSessionDate = historyDate;
   }
   const daysSinceFirstSession = Math.floor((Date.now() - firstSessionDate.getTime()) / (1000 * 60 * 60 * 24));
   const totalCost = await calculateUsageCost(modelUsageTotals);
 
   return {
-    year,
+    ...stats,
     firstSessionDate,
     daysSinceFirstSession,
-    totalSessions: usageData.totalSessions,
-    totalMessages: usageData.totalMessages,
-    totalProjects: usageData.projects.size,
-    totalInputTokens,
-    totalCachedInputTokens,
-    totalOutputTokens,
-    totalReasoningTokens,
-    totalTokens,
     totalCost,
     hasUsageCost: totalCost > 0,
     topModels,
     topProviders,
-    maxStreak,
-    currentStreak,
-    maxStreakDays,
-    dailyActivity,
     mostActiveDay,
     weekdayActivity,
   };
@@ -134,13 +156,6 @@ function resolveProviderId(modelId: string): string {
   if (modelId.startsWith("gpt") || modelId.startsWith("openai")) return "openai";
 
   return "openai";
-}
-
-function formatDateKey(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
 }
 
 function getEventTotal(event: CodexUsageEvent): number {

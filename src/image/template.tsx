@@ -2,9 +2,7 @@ import type { CodexStats, WeekdayActivity } from "../types";
 import { formatNumberFull, formatCostFull, formatDate } from "../utils/format";
 import { ActivityHeatmap } from "./heatmap";
 import { colors, typography, spacing, layout, components } from "./design-tokens";
-import logoBase64 from "../../assets/images/codex-logo.base64.txt" with { type: "text" };
-
-const CODEX_LOGO_DATA_URL = `data:image/png;base64,${logoBase64.trim()}`;
+import { CODEX_LOGO_DATA_URL } from "./logo";
 
 export function WrappedTemplate({ stats }: { stats: CodexStats }) {
   const busiestWeekday = stats.mostActiveDay
