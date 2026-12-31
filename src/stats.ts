@@ -1,5 +1,5 @@
 import type { CodexStats, ModelStats, ProviderStats, WeekdayActivity } from "./types";
-import { collectCodexUsageData, getCodexFirstPromptTimestamp, type CodexUsageEvent } from "./collector";
+import { scanCodexUsage, getCodexFirstPromptTimestamp, type CodexUsageEvent } from "./collector";
 import { fetchModelsData, getModelDisplayName, getModelProvider, getProviderDisplayName } from "./models";
 import { calculateCostUSD, getModelPricing } from "./pricing";
 
@@ -11,17 +11,8 @@ type ModelUsageTotals = {
   totalTokens: number;
 };
 
-export async function calculateStats(year: number): Promise<CodexStats> {
+export async function calculateStats(year: number, until = Date.now()): Promise<CodexStats> {
   await fetchModelsData();
-
-  const usageData = await collectCodexUsageData(year);
-  const dailyActivity = usageData.dailyActivity;
-  const weekdayCounts: [number, number, number, number, number, number, number] = [0, 0, 0, 0, 0, 0, 0];
-
-  for (const [date, count] of dailyActivity.entries()) {
-    const weekday = new Date(date).getDay();
-    weekdayCounts[weekday] += count;
-  }
 
   const modelUsageTotals = new Map<string, ModelUsageTotals>();
 
@@ -31,7 +22,7 @@ export async function calculateStats(year: number): Promise<CodexStats> {
   let totalReasoningTokens = 0;
   let totalTokens = 0;
 
-  for (const event of usageData.events) {
+  const usageData = await scanCodexUsage(year, (event) => {
     const eventTotal = getEventTotal(event);
 
     totalInputTokens += event.inputTokens;
@@ -46,6 +37,14 @@ export async function calculateStats(year: number): Promise<CodexStats> {
     usage.outputTokens += event.outputTokens;
     usage.reasoningTokens += event.reasoningOutputTokens;
     usage.totalTokens += eventTotal;
+  }, undefined, until);
+
+  const dailyActivity = usageData.dailyActivity;
+  const weekdayCounts: [number, number, number, number, number, number, number] = [0, 0, 0, 0, 0, 0, 0];
+
+  for (const [date, count] of dailyActivity.entries()) {
+    const weekday = new Date(date + "T00:00:00").getDay();
+    weekdayCounts[weekday] += count;
   }
 
   const providerCounts = new Map<string, number>();
@@ -177,7 +176,8 @@ async function calculateUsageCost(modelUsageTotals: Map<string, ModelUsageTotals
     }
 
     const pricing = await getModelPricing(modelId);
-    if (!pricing) continue;
+    // A partial price list cannot give a total for the year.
+    if (!pricing) return 0;
 
     const cost = calculateCostUSD(
       {

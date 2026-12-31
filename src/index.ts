@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 
 import * as p from "@clack/prompts";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -25,13 +26,17 @@ USAGE:
   codex-wrapped [OPTIONS]
 
 OPTIONS:
-  --year <YYYY>    Generate wrapped for a specific year (default: current year)
+  --year <YYYY>    Generate wrapped for a specific year (default: latest available year)
+  --preview        Generate current year wrapped before Dec 20 (year-to-date preview)
+  --output <path>  Save a new PNG without prompts, clipboard access or sharing (-o)
   --help, -h       Show this help message
   --version, -v    Show version number
 
 EXAMPLES:
-  codex-wrapped              # Generate current year wrapped
+  codex-wrapped              # Generate latest available wrapped
   codex-wrapped --year 2025  # Generate 2025 wrapped
+  codex-wrapped --preview    # Generate current year (so far)
+  codex-wrapped --year 2026 --output ./wrapped-2026.png
 `);
 }
 
@@ -41,6 +46,8 @@ async function main() {
     args: process.argv.slice(2),
     options: {
       year: { type: "string", short: "y" },
+      preview: { type: "boolean" },
+      output: { type: "string", short: "o" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
     },
@@ -60,10 +67,30 @@ async function main() {
 
   p.intro("codex wrapped");
 
-  const requestedYear = values.year ? parseInt(values.year, 10) : new Date().getFullYear();
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const wantsPreview = Boolean(values.preview);
+
+  let requestedYear: number;
+  if (values.year) {
+    requestedYear = parseInt(values.year, 10);
+    if (!Number.isFinite(requestedYear)) {
+      p.cancel("Invalid --year. Use a 4-digit year like 2025.");
+      process.exit(1);
+    }
+  } else if (wantsPreview) {
+    requestedYear = currentYear;
+  } else {
+    const currentYearAvailability = isWrappedAvailable(currentYear);
+    requestedYear = currentYearAvailability.available ? currentYear : currentYear - 1;
+    if (!currentYearAvailability.available) {
+      p.log.info(`Codex Wrapped ${currentYear} unlocks on Dec 20 — generating ${requestedYear} instead. Use --preview for YTD.`);
+    }
+  }
 
   const availability = isWrappedAvailable(requestedYear);
-  if (!availability.available) {
+  const shouldBypassAvailability = wantsPreview && requestedYear === currentYear;
+  if (!availability.available && !shouldBypassAvailability) {
     if (Array.isArray(availability.message)) {
       availability.message.forEach((line) => p.log.warn(line));
     } else {
@@ -71,6 +98,11 @@ async function main() {
     }
     p.cancel();
     process.exit(0);
+  }
+
+  if (values.output !== undefined && await Bun.file(values.output).exists()) {
+    p.cancel(`File already exists: ${values.output}. Choose a new output path.`);
+    process.exit(1);
   }
 
   const dataExists = await checkCodexDataExists();
@@ -84,7 +116,7 @@ async function main() {
 
   let stats;
   try {
-    stats = await calculateStats(requestedYear);
+    stats = await calculateStats(requestedYear, now.getTime());
   } catch (error) {
     spinner.stop("Failed to collect stats");
     p.cancel(`Error: ${error}`);
@@ -100,15 +132,18 @@ async function main() {
   spinner.stop("Found your stats!");
 
   // Display summary
+  const count = values.output !== undefined ? formatNumberFull : formatNumber;
   const summaryLines = [
-    `Sessions:      ${formatNumber(stats.totalSessions)}`,
-    `Messages:      ${formatNumber(stats.totalMessages)}`,
-    `Total Tokens:  ${formatNumber(stats.totalTokens)}`,
-    stats.totalCachedInputTokens > 0 && `Cache Read:   ${formatNumber(stats.totalCachedInputTokens)}`,
-    stats.totalReasoningTokens > 0 && `Reasoning:     ${formatNumber(stats.totalReasoningTokens)}`,
-    `Projects:      ${formatNumber(stats.totalProjects)}`,
+    `Sessions:      ${count(stats.totalSessions)}`,
+    `Messages:      ${count(stats.totalMessages)}`,
+    `Total Tokens:  ${count(stats.totalTokens)}`,
+    values.output !== undefined && `Input:         ${count(stats.totalInputTokens)}`,
+    values.output !== undefined && `Output:        ${count(stats.totalOutputTokens)}`,
+    stats.totalCachedInputTokens > 0 && `Cache Read:   ${count(stats.totalCachedInputTokens)}`,
+    stats.totalReasoningTokens > 0 && `Reasoning:     ${count(stats.totalReasoningTokens)}`,
+    `Projects:      ${count(stats.totalProjects)}`,
     `Streak:        ${stats.maxStreak} days`,
-    stats.hasUsageCost && `Usage Cost:    ${stats.totalCost.toFixed(2)}$`,
+    stats.hasUsageCost && `Est. Cost:     ${formatCostFull(stats.totalCost)}`,
     stats.mostActiveDay && `Most Active:   ${stats.mostActiveDay.formattedDate}`,
   ].filter(Boolean);
 
@@ -127,6 +162,17 @@ async function main() {
   }
 
   spinner.stop("Image generated!");
+
+  if (values.output !== undefined) {
+    try {
+      await writeFile(values.output, image.fullSize, { flag: "wx", mode: 0o600 });
+    } catch (error) {
+      p.cancel(`Could not write ${values.output}: ${error}`);
+      process.exit(1);
+    }
+    p.outro(`Saved to ${values.output} (snapshot ${now.toISOString()})`);
+    return;
+  }
 
   const displayed = await displayInTerminal(image.displaySize);
   if (!displayed) {

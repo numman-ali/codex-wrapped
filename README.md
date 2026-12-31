@@ -46,11 +46,26 @@ Then run anywhere:
 codex-wrapped
 ```
 
+## Run this fork locally
+
+Install [Bun](https://bun.sh/) and [Zstandard](https://facebook.github.io/zstd/) (`brew install zstd` on macOS).
+Only compressed sessions require the `zstd` executable on your PATH.
+
+```bash
+bun install --frozen-lockfile
+bun start --year 2026 --output ./wrapped-2026.png
+```
+
+With `--output`, the command writes a new PNG and leaves the clipboard alone. It refuses to overwrite an existing file.
+Use `--preview` for a year-to-date card before December 20.
+
 ## Usage Options
 
 | Option          | Description                          |
 | --------------- | ------------------------------------ |
 | `--year, -y`    | Generate wrapped for a specific year |
+| `--preview`     | Generate current year wrapped before Dec 20 (year-to-date preview) |
+| `--output, -o <path>` | Save a new PNG without interactive prompts or sharing |
 | `--help, -h`    | Show help message                    |
 | `--version, -v` | Show version number                  |
 
@@ -87,13 +102,20 @@ The tool generates:
 
 ## Data Source
 
-Codex Wrapped reads data from your local Codex CLI installation:
+Codex Wrapped streams plain `.jsonl` files and Zstandard-compressed `.jsonl.zst` files from
+`~/.codex/sessions/` and `~/.codex/archived_sessions/`. It leaves the originals in place.
+If both copies exist, the plain file takes precedence. A damaged compressed file stops the run.
 
-```
-~/.codex/ (history.jsonl, sessions, logs)
-```
+Messages and tokens count toward the year of the event in local time. That includes work in older threads
+you resumed this year. A session counts once if it started in the year or recorded activity during it.
+The reader uses per-response usage when available. It skips repeated status updates and identifies
+replayed turns by their IDs and usage counters.
 
-No data is sent anywhere. Everything is processed locally.
+Input includes cached input. Output includes reasoning. The total already includes both.
+The activity calendar counts user messages. The first-use date also checks `~/.codex/history.jsonl`.
+
+Session data stays local. The tool fetches the public model directory and pricing data for display names
+and cost estimates. It leaves the estimate off the card when a model has no matching price.
 
 ## Building
 

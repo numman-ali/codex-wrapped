@@ -88,7 +88,7 @@ function HeatmapGrid({ weeks, dailyActivity, maxStreakDays, maxCount }: HeatmapG
         display: "flex",
         flexDirection: "row",
         gap: CELL_GAP,
-        flexWrap: "wrap",
+        flexWrap: "nowrap",
         maxWidth: "100%",
       }}
     >

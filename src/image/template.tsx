@@ -7,6 +7,9 @@ import logoBase64 from "../../assets/images/codex-logo.base64.txt" with { type: 
 const CODEX_LOGO_DATA_URL = `data:image/png;base64,${logoBase64.trim()}`;
 
 export function WrappedTemplate({ stats }: { stats: CodexStats }) {
+  const busiestWeekday = stats.mostActiveDay
+    ? new Date(stats.mostActiveDay.date + "T00:00:00").toLocaleDateString("en-US", { weekday: "long" })
+    : undefined;
   return (
     <div
       style={{
@@ -51,7 +54,7 @@ export function WrappedTemplate({ stats }: { stats: CodexStats }) {
       />
       <Header year={stats.year} />
 
-      <div style={{ marginTop: spacing[8], display: "flex", flexDirection: "row", gap: spacing[16], alignItems: "flex-start" }}>
+      <div style={{ marginTop: spacing[8], display: "flex", flexDirection: "row", gap: spacing[5], alignItems: "flex-start" }}>
         <HeroStatItem
           label="Started"
           subtitle={formatDate(stats.firstSessionDate)}
@@ -59,7 +62,7 @@ export function WrappedTemplate({ stats }: { stats: CodexStats }) {
         />
         <HeroStatItem
           label="Most Active Day"
-          subtitle={stats.weekdayActivity.mostActiveDayName}
+          subtitle={busiestWeekday}
           value={stats.mostActiveDay?.formattedDate ?? "N/A"}
         />
 
@@ -97,7 +100,7 @@ export function WrappedTemplate({ stats }: { stats: CodexStats }) {
           marginTop: spacing[8],
           display: "flex",
           flexDirection: "row",
-          gap: spacing[16],
+          gap: spacing[5],
         }}
       >
         <RankingList
@@ -191,7 +194,7 @@ function Header({ year }: { year: number }) {
 
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const BAR_HEIGHT = 100;
-const BAR_WIDTH = 56;
+const BAR_WIDTH = 48;
 const BAR_GAP = 12;
 
 const HERO_STAT_CONTENT_HEIGHT = BAR_HEIGHT + spacing[2] + 50;
@@ -206,6 +209,7 @@ function HeroStatItem({ label, subtitle, value }: { label: string; subtitle?: st
         backgroundColor: colors.surface,
         borderRadius: layout.radius.lg,
         padding: spacing[8],
+        flexGrow: 1,
         height: HERO_STAT_CONTENT_HEIGHT + spacing[8] * 2,
         border: `1px solid ${colors.surfaceBorder}`,
       }}
@@ -439,7 +443,7 @@ function InsightCard({ stats }: { stats: CodexStats }) {
       value: `${formatNumberFull(stats.totalInputTokens)} tok`,
     },
     stats.totalCachedInputTokens > 0 && {
-      label: "Cache Read",
+      label: "Cached input",
       value: `${formatNumberFull(stats.totalCachedInputTokens)} tok`,
     },
     stats.totalOutputTokens > 0 && {
@@ -513,45 +517,22 @@ function InsightCard({ stats }: { stats: CodexStats }) {
 }
 
 function StatsGrid({ stats }: { stats: CodexStats }) {
-  const hasCost = stats.hasUsageCost;
-
   return (
-    <div
-      style={{
-        marginTop: spacing[4],
-        display: "flex",
-        flexDirection: "column",
-        gap: spacing[5],
-      }}
-    >
-      {hasCost ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: spacing[5] }}>
-          <div style={{ display: "flex", gap: spacing[5] }}>
-            <StatBox label="Sessions" value={formatNumberFull(stats.totalSessions)} />
-            <StatBox label="Messages" value={formatNumberFull(stats.totalMessages)} />
-            <StatBox label="Total Tokens" value={formatNumberFull(stats.totalTokens)} />
-          </div>
-
-          <div style={{ display: "flex", gap: spacing[5] }}>
-            <StatBox label="Projects" value={formatNumberFull(stats.totalProjects)} />
-            <StatBox label="Streak" value={`${stats.maxStreak}d`} />
-            <StatBox label="Usage Cost" value={formatCostFull(stats.totalCost)} />
-          </div>
-        </div>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: spacing[5] }}>
-          <div style={{ display: "flex", gap: spacing[5] }}>
-            <StatBox label="Sessions" value={formatNumberFull(stats.totalSessions)} />
-            <StatBox label="Messages" value={formatNumberFull(stats.totalMessages)} />
-            <StatBox label="Tokens" value={formatNumberFull(stats.totalTokens)} />
-          </div>
-
-          <div style={{ display: "flex", gap: spacing[5] }}>
-            <StatBox label="Projects" value={formatNumberFull(stats.totalProjects)} />
-            <StatBox label="Streak" value={`${stats.maxStreak}d`} />
-          </div>
-        </div>
-      )}
+    <div style={{ display: "flex", flexDirection: "column", gap: spacing[5], marginTop: spacing[5] }}>
+      <div style={{ display: "flex", gap: spacing[5] }}>
+        <StatBox label="Sessions" value={formatNumberFull(stats.totalSessions)} />
+        <StatBox label="Messages" value={formatNumberFull(stats.totalMessages)} />
+        <StatBox label="Total tokens" value={formatNumberFull(stats.totalTokens)} />
+      </div>
+      <div style={{ display: "flex", gap: spacing[5] }}>
+        <StatBox label="Projects" value={formatNumberFull(stats.totalProjects)} />
+        <StatBox label="Longest streak" value={stats.maxStreak + "d"} />
+        {stats.hasUsageCost ? (
+          <StatBox label="Estimated cost" value={formatCostFull(stats.totalCost)} />
+        ) : (
+          <StatBox label="Active days" value={formatNumberFull(stats.dailyActivity.size)} />
+        )}
+      </div>
     </div>
   );
 }
